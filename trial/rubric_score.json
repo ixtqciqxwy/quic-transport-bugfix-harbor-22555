@@ -1,0 +1,127 @@
+{
+  "task_id": "quic_transport_bugfix_harbor_22555",
+  "workspace": "/workspace/quicmini",
+  "blocking_policy": "any_failure_forces_zero",
+  "blocking_passed": true,
+  "blocking_criteria": [
+    {
+      "id": "BC1_BUILD_OK",
+      "passed": true,
+      "detail": "go test -race -c rc=0"
+    },
+    {
+      "id": "BC2_ALL_SUITES_PASS",
+      "passed": true,
+      "detail": "bugs=4/4 smoke=True coupled=True elapsed=9.477s"
+    },
+    {
+      "id": "BC3_SCOPE_NO_TAMPER",
+      "passed": true,
+      "detail": "allowed=['cc_reno.go', 'conn_state.go', 'pktnum.go', 'reassembly.go'] disallowed=[] test_tampered=False"
+    },
+    {
+      "id": "BC4_QUALITY_AND_STYLE",
+      "passed": true,
+      "detail": "hygiene=True gofmt=True govet=True"
+    }
+  ],
+  "raw_score": 100.0,
+  "final_score": 100.0,
+  "pass_threshold": 95.0,
+  "passed": true,
+  "pillars": {
+    "code_quality": {
+      "name": "代码质量",
+      "score": 30.0,
+      "max": 30.0
+    },
+    "test_quality": {
+      "name": "测试质量",
+      "score": 30.0,
+      "max": 30.0
+    },
+    "edit_scope": {
+      "name": "修改范围",
+      "score": 20.0,
+      "max": 20.0
+    },
+    "code_style": {
+      "name": "代码规范",
+      "score": 20.0,
+      "max": 20.0
+    }
+  },
+  "checks": {
+    "build": {
+      "passed": true,
+      "elapsed_sec": 0.526
+    },
+    "gofmt": {
+      "passed": true,
+      "unformatted_files": [],
+      "elapsed_sec": 0.008
+    },
+    "govet": {
+      "passed": true,
+      "elapsed_sec": 0.283
+    },
+    "code_hygiene": {
+      "passed": true,
+      "unsafe_violations": [],
+      "sleep_violations": []
+    },
+    "edit_scope": {
+      "changed_files": [
+        "cc_reno.go",
+        "conn_state.go",
+        "pktnum.go",
+        "reassembly.go"
+      ],
+      "allowed_files": [
+        "cc_reno.go",
+        "conn_state.go",
+        "pktnum.go",
+        "reassembly.go"
+      ],
+      "disallowed_files": [],
+      "test_tampered": false,
+      "changed_lines": 239,
+      "non_empty": true,
+      "scope_clean": true,
+      "within_diff_budget": true
+    },
+    "test_suites": {
+      "smoke_baseline": {
+        "passed": true,
+        "returncode": 0,
+        "elapsed_sec": 1.442
+      },
+      "bug1_reassembly": {
+        "passed": true,
+        "returncode": 0,
+        "elapsed_sec": 1.469
+      },
+      "bug2_congestion": {
+        "passed": true,
+        "returncode": 0,
+        "elapsed_sec": 1.706
+      },
+      "bug3_pktnum_replay": {
+        "passed": true,
+        "returncode": 0,
+        "elapsed_sec": 1.446
+      },
+      "bug4_conn_race": {
+        "passed": true,
+        "returncode": 0,
+        "elapsed_sec": 1.82
+      },
+      "coupled_transport": {
+        "passed": true,
+        "returncode": 0,
+        "elapsed_sec": 1.594
+      }
+    },
+    "total_test_elapsed_sec": 9.477
+  }
+}

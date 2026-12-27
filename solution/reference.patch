@@ -1,0 +1,475 @@
+diff --git a/cc_reno.go b/cc_reno.go
+index 1d2ad52..10537f1 100644
+--- a/cc_reno.go
++++ b/cc_reno.go
+@@ -63,29 +63,37 @@ func (c *RenoController) OnPacketSent(pn uint64, sentAt time.Time, size int, ret
+ 	}
+ }
+ 
+-// OnAck processes newly acknowledged packets, updating RTT and growing cwnd.
++// OnAck processes newly acknowledged packets, updating RTT (obeying Karn's algorithm) and growing cwnd.
+ func (c *RenoController) OnAck(
+ 	acked []SentPacket,
+ 	largestAcked uint64,
+ 	ackDelay time.Duration,
+ 	now time.Time,
+ ) {
+-	_ = largestAcked
+ 	c.mu.Lock()
+ 	defer c.mu.Unlock()
+ 
+-	for _, pkt := range acked {
++	var rttCandidate *SentPacket
++	for i := range acked {
++		pkt := acked[i]
+ 		if pkt.Size > 0 {
+ 			c.bytesInFlight = max(0, c.bytesInFlight-pkt.Size)
+ 		}
+-		if sample := now.Sub(pkt.SentAt); sample > 0 {
+-			c.updateRTTLocked(sample, ackDelay)
++		if !pkt.Retransmitted &&
++			(pkt.PacketNumber == largestAcked || rttCandidate == nil || pkt.PacketNumber > rttCandidate.PacketNumber) {
++			cand := pkt
++			rttCandidate = &cand
+ 		}
+ 		c.growCwndLocked(pkt)
+ 	}
++	if rttCandidate != nil {
++		if sample := now.Sub(rttCandidate.SentAt); sample > 0 {
++			c.updateRTTLocked(sample, ackDelay)
++		}
++	}
+ }
+ 
+-// OnLoss processes packets declared lost and performs multiplicative decrease.
++// OnLoss processes packets declared lost and performs at most one cwnd halving per recovery epoch.
+ func (c *RenoController) OnLoss(lost []SentPacket, now time.Time) {
+ 	if len(lost) == 0 {
+ 		return
+@@ -93,12 +101,16 @@ func (c *RenoController) OnLoss(lost []SentPacket, now time.Time) {
+ 	c.mu.Lock()
+ 	defer c.mu.Unlock()
+ 
++	var largestLostSent time.Time
+ 	for _, pkt := range lost {
+ 		if pkt.Size > 0 {
+ 			c.bytesInFlight = max(0, c.bytesInFlight-pkt.Size)
+ 		}
++		if pkt.SentAt.After(largestLostSent) {
++			largestLostSent = pkt.SentAt
++		}
+ 	}
+-	if c.recoveryStartTime.IsZero() || now.After(c.recoveryStartTime) {
++	if c.recoveryStartTime.IsZero() || largestLostSent.After(c.recoveryStartTime) {
+ 		c.recoveryStartTime = now
+ 		c.halveCwndLocked()
+ 	}
+diff --git a/conn_state.go b/conn_state.go
+index ba4f44e..e2de279 100644
+--- a/conn_state.go
++++ b/conn_state.go
+@@ -19,6 +19,9 @@ type Conn struct {
+ 	maxDatagram  int
+ 	nextSendPN   atomic.Uint64
+ 	doneCh       chan struct{}
++	closeOnce    sync.Once
++	wg           sync.WaitGroup
++	mu           sync.Mutex
+ 	closed       bool
+ 	state        ConnState
+ 	closeErr     error
+@@ -46,8 +49,10 @@ func NewConn(ep *SimEndpoint, cfg ConnConfig) *Conn {
+ 	}
+ 	c.nextSendPN.Store(cfg.InitialPN)
+ 
++	c.wg.Add(1)
+ 	go c.recvLoop()
+ 	if c.idleTimeout > 0 {
++		c.wg.Add(1)
+ 		go c.idleLoop()
+ 	}
+ 	return c
+@@ -55,9 +60,13 @@ func NewConn(ep *SimEndpoint, cfg ConnConfig) *Conn {
+ 
+ // SendStream segments and transmits data on streamID using the connection's packet protector.
+ func (c *Conn) SendStream(streamID uint64, offset uint64, data []byte, fin bool) error {
++	c.mu.Lock()
+ 	if c.closed || c.state != StateOpen {
++		c.mu.Unlock()
+ 		return ErrConnClosed
+ 	}
++	c.lastActivity = time.Now()
++	c.mu.Unlock()
+ 
+ 	pn := c.nextSendPN.Add(1)
+ 	pkt := Packet{
+@@ -77,7 +86,6 @@ func (c *Conn) SendStream(streamID uint64, offset uint64, data []byte, fin bool)
+ 		return err
+ 	}
+ 
+-	c.lastActivity = time.Now()
+ 	c.cc.OnPacketSent(pn, time.Now(), len(raw), false)
+ 	if err := c.ep.Send(raw); err != nil {
+ 		return err
+@@ -89,78 +97,94 @@ func (c *Conn) SendStream(streamID uint64, offset uint64, data []byte, fin bool)
+ 	return nil
+ }
+ 
+-// Close closes the connection and signals shutdown to callers.
++// Close closes the connection idempotently and waits for all background goroutines to exit.
+ func (c *Conn) Close() error {
+-	return c.closeWithReason(ErrConnClosed)
++	c.initiateClose(ErrConnClosed)
++	c.wg.Wait()
++	return nil
+ }
+ 
+-func (c *Conn) closeWithReason(reason error) error {
+-	if c.closed {
+-		return c.closeErr
+-	}
+-	c.state = StateClosing
+-	c.closed = true
+-	c.closeErr = reason
+-	c.state = StateClosed
+-	close(c.doneCh)
+-	return nil
++func (c *Conn) initiateClose(reason error) {
++	c.closeOnce.Do(func() {
++		c.mu.Lock()
++		c.state = StateClosing
++		c.closed = true
++		c.closeErr = reason
++		c.state = StateClosed
++		c.mu.Unlock()
++		close(c.doneCh)
++		c.ep.Close()
++	})
+ }
+ 
+ func (c *Conn) recvLoop() {
++	defer c.wg.Done()
+ 	for {
+-		raw, ok := <-c.ep.RecvCh()
+-		if !ok {
+-			return
+-		}
+-		if c.closed {
++		select {
++		case <-c.doneCh:
+ 			return
+-		}
+-		pkt, err := c.protector.DecodeAndVerify(raw)
+-		if err != nil {
+-			c.statsMu.Lock()
+-			c.stats.PacketsDropped++
+-			switch err {
+-			case ErrAuthFailed:
+-				c.stats.AuthFailures++
+-			case ErrReplayPacket, ErrPacketTooOld:
+-				c.stats.ReplayRejects++
++		case raw, ok := <-c.ep.RecvCh():
++			if !ok {
++				return
+ 			}
+-			c.statsMu.Unlock()
+-			continue
+-		}
+-
+-		c.lastActivity = time.Now()
+-		c.statsMu.Lock()
+-		c.stats.PacketsReceived++
+-		c.statsMu.Unlock()
+-
+-		if pkt.Type == PacketClose {
+-			_ = c.closeWithReason(ErrConnClosed)
+-			return
+-		}
+-		if pkt.Stream != nil {
+-			if err := c.reassembler.Push(*pkt.Stream); err == nil {
++			pkt, err := c.protector.DecodeAndVerify(raw)
++			if err != nil {
+ 				c.statsMu.Lock()
+-				c.stats.BytesDelivered = c.reassembler.NextOffset()
++				c.stats.PacketsDropped++
++				switch err {
++				case ErrAuthFailed:
++					c.stats.AuthFailures++
++				case ErrReplayPacket, ErrPacketTooOld:
++					c.stats.ReplayRejects++
++				}
+ 				c.statsMu.Unlock()
++				continue
++			}
++
++			c.mu.Lock()
++			c.lastActivity = time.Now()
++			c.mu.Unlock()
++
++			c.statsMu.Lock()
++			c.stats.PacketsReceived++
++			c.statsMu.Unlock()
++
++			if pkt.Type == PacketClose {
++				c.initiateClose(ErrConnClosed)
++				return
++			}
++			if pkt.Stream != nil {
++				if err := c.reassembler.Push(*pkt.Stream); err == nil {
++					c.statsMu.Lock()
++					c.stats.BytesDelivered = c.reassembler.NextOffset()
++					c.statsMu.Unlock()
++				}
+ 			}
+ 		}
+ 	}
+ }
+ 
+ func (c *Conn) idleLoop() {
++	defer c.wg.Done()
+ 	interval := c.idleTimeout / 4
+ 	if interval < time.Millisecond {
+ 		interval = time.Millisecond
+ 	}
+ 	ticker := time.NewTicker(interval)
+-	for range ticker.C {
+-		if c.closed {
+-			return
+-		}
+-		if time.Since(c.lastActivity) >= c.idleTimeout {
+-			_ = c.closeWithReason(ErrIdleTimeout)
++	defer ticker.Stop()
++
++	for {
++		select {
++		case <-c.doneCh:
+ 			return
++		case <-ticker.C:
++			c.mu.Lock()
++			expired := !c.closed && time.Since(c.lastActivity) >= c.idleTimeout
++			c.mu.Unlock()
++			if expired {
++				c.initiateClose(ErrIdleTimeout)
++				return
++			}
+ 		}
+ 	}
+ }
+@@ -172,11 +196,15 @@ func (c *Conn) Done() <-chan struct{} {
+ 
+ // State returns the current lifecycle state of the connection.
+ func (c *Conn) State() ConnState {
++	c.mu.Lock()
++	defer c.mu.Unlock()
+ 	return c.state
+ }
+ 
+ // CloseReason returns the error that caused the connection to close, or nil if open.
+ func (c *Conn) CloseReason() error {
++	c.mu.Lock()
++	defer c.mu.Unlock()
+ 	return c.closeErr
+ }
+ 
+diff --git a/pktnum.go b/pktnum.go
+index 988980b..f7d27b6 100644
+--- a/pktnum.go
++++ b/pktnum.go
+@@ -2,10 +2,14 @@
+ 
+ package quicmini
+ 
+-import "sync"
++import (
++	"math"
++	"sync"
++)
+ 
+ const (
+ 	pnWindow32 uint64 = 1 << 32
++	pnHwin32   uint64 = pnWindow32 / 2
+ 	pnMask32   uint64 = pnWindow32 - 1
+ )
+ 
+@@ -37,9 +41,17 @@ func NewPacketNumberProtector(key []byte, initialLargestPN uint64) *PacketNumber
+ }
+ 
+ // ReconstructPacketNumber expands a 32-bit wire packet number to a 64-bit packet number
+-// relative to the largest authenticated packet number received so far.
++// relative to the largest authenticated packet number received so far (RFC 9000 Appendix A.3).
+ func ReconstructPacketNumber(largestPN uint64, truncatedPN uint32) uint64 {
+-	return (largestPN &^ pnMask32) | uint64(truncatedPN)
++	expected := largestPN + 1
++	candidate := (expected &^ pnMask32) | uint64(truncatedPN)
++	if candidate+pnHwin32 <= expected && candidate < (math.MaxUint64-pnWindow32) {
++		return candidate + pnWindow32
++	}
++	if candidate > expected+pnHwin32 && candidate >= pnWindow32 {
++		return candidate - pnWindow32
++	}
++	return candidate
+ }
+ 
+ // SignPacket serializes p with its truncated 32-bit WirePN and HMAC-SHA256 tag.
+@@ -48,8 +60,8 @@ func (p *PacketNumberProtector) SignPacket(pkt Packet) ([]byte, error) {
+ 	return MarshalPacket(pkt, p.key)
+ }
+ 
+-// DecodeAndVerify parses raw wire bytes, reconstructs FullPN, verifies packet MAC,
+-// and updates the 64-packet anti-replay bitmap window.
++// DecodeAndVerify parses raw wire bytes, reconstructs FullPN, verifies packet MAC
++// before mutating replay state, and updates the 64-packet anti-replay bitmap window.
+ func (p *PacketNumberProtector) DecodeAndVerify(raw []byte) (Packet, error) {
+ 	pkt, authBody, err := UnmarshalPacket(raw)
+ 	if err != nil {
+@@ -66,14 +78,14 @@ func (p *PacketNumberProtector) DecodeAndVerify(raw []byte) (Packet, error) {
+ 		candidatePN = ReconstructPacketNumber(p.largestPN, pkt.WirePN)
+ 	}
+ 
+-	if err := p.checkAndUpdateReplayLocked(candidatePN); err != nil {
+-		return Packet{}, err
+-	}
+-
+ 	if !VerifyPacketMAC(candidatePN, authBody, p.key, pkt.MAC) {
+ 		return Packet{}, ErrAuthFailed
+ 	}
+ 
++	if err := p.checkAndUpdateReplayLocked(candidatePN); err != nil {
++		return Packet{}, err
++	}
++
+ 	pkt.FullPN = candidatePN
+ 	return pkt, nil
+ }
+diff --git a/reassembly.go b/reassembly.go
+index e35b96c..f867e8d 100644
+--- a/reassembly.go
++++ b/reassembly.go
+@@ -6,7 +6,6 @@ import (
+ 	"crypto/sha256"
+ 	"hash"
+ 	"math"
+-	"sort"
+ 	"sync"
+ )
+ 
+@@ -55,32 +54,28 @@ func (r *StreamReassembler) Push(frame StreamFrame) error {
+ 			return ErrFinMismatch
+ 		}
+ 	}
+-
+-	// Handle zero-length frames.
+-	if dataLen == 0 {
+-		if frame.Fin && frame.Offset == r.nextOffset {
+-			r.hasFin = true
+-			r.finalSize = frameEnd
++	if frame.Fin {
++		if frameEnd < r.highestEnd {
++			return ErrFinMismatch
+ 		}
+-		return nil
++		r.hasFin = true
++		r.finalSize = frameEnd
+ 	}
+-
+ 	if frameEnd > r.highestEnd {
+ 		r.highestEnd = frameEnd
+ 	}
+-	if frame.Fin {
+-		r.hasFin = true
+-		r.finalSize = frameEnd
++	if dataLen == 0 {
++		return nil
+ 	}
+ 
+ 	offset := frame.Offset
+ 	data := frame.Data
+-
+ 	if offset < r.nextOffset {
+ 		if frameEnd <= r.nextOffset {
+ 			return nil
+ 		}
+-		data = data[r.nextOffset:]
++		trim := r.nextOffset - offset
++		data = data[trim:]
+ 		offset = r.nextOffset
+ 	}
+ 
+@@ -90,19 +85,54 @@ func (r *StreamReassembler) Push(frame StreamFrame) error {
+ 		return nil
+ 	}
+ 
+-	cp := make([]byte, len(data))
+-	copy(cp, data)
+-	r.pending = append(r.pending, streamSegment{offset: offset, data: cp})
+-	sort.Slice(r.pending, func(i, j int) bool {
+-		if r.pending[i].offset == r.pending[j].offset {
+-			return len(r.pending[i].data) > len(r.pending[j].data)
+-		}
+-		return r.pending[i].offset < r.pending[j].offset
+-	})
++	r.insertPendingLocked(offset, data)
+ 	r.drainContiguousLocked()
+ 	return nil
+ }
+ 
++func (r *StreamReassembler) insertPendingLocked(offset uint64, data []byte) {
++	segStart := offset
++	segEnd := offset + uint64(len(data))
++	segData := make([]byte, len(data))
++	copy(segData, data)
++
++	merged := make([]streamSegment, 0, len(r.pending)+1)
++	inserted := false
++
++	for _, cur := range r.pending {
++		curStart := cur.offset
++		curEnd := curStart + uint64(len(cur.data))
++
++		if curEnd < segStart {
++			merged = append(merged, cur)
++			continue
++		}
++		if segEnd < curStart {
++			if !inserted {
++				merged = append(merged, streamSegment{offset: segStart, data: segData})
++				inserted = true
++			}
++			merged = append(merged, cur)
++			continue
++		}
++
++		// Overlapping or adjacent intervals: merge into [newStart, newEnd).
++		newStart := min(curStart, segStart)
++		newEnd := max(curEnd, segEnd)
++		combined := make([]byte, newEnd-newStart)
++		copy(combined[segStart-newStart:], segData)
++		copy(combined[curStart-newStart:], cur.data)
++		segStart = newStart
++		segEnd = newEnd
++		segData = combined
++	}
++
++	if !inserted {
++		merged = append(merged, streamSegment{offset: segStart, data: segData})
++	}
++	r.pending = merged
++}
++
+ func (r *StreamReassembler) appendContiguousLocked(data []byte) {
+ 	if len(data) == 0 {
+ 		return
+@@ -117,7 +147,12 @@ func (r *StreamReassembler) drainContiguousLocked() {
+ 	for len(r.pending) > 0 && r.pending[0].offset <= r.nextOffset {
+ 		seg := r.pending[0]
+ 		r.pending = r.pending[1:]
+-		r.appendContiguousLocked(seg.data)
++		segEnd := seg.offset + uint64(len(seg.data))
++		if segEnd <= r.nextOffset {
++			continue
++		}
++		trim := r.nextOffset - seg.offset
++		r.appendContiguousLocked(seg.data[trim:])
+ 	}
+ }
+ 

@@ -1,0 +1,48 @@
+{
+  "schema_version": "1.0",
+  "task_id": "quic_transport_bugfix_harbor_22555",
+  "max_score": 100.0,
+  "pass_threshold": 95.0,
+  "pillars": [
+    {
+      "id": "code_quality",
+      "name": "代码质量",
+      "max_points": 30.0,
+      "criteria": [
+        {"id": "bug1_reassembly_fix", "description": "500 overlapping frames + zero-length FIN reassemble to byte-exact SHA-256 with 0 panics", "points": 6.0},
+        {"id": "bug2_congestion_fix", "description": "At most 1 cwnd halving/epoch, Karn RTT ignores retransmissions, and >=2.5x goodput on 3% loss", "points": 6.0},
+        {"id": "bug3_pktnum_replay_fix", "description": "1000 forged packets cause 0 replay-bitmap drift; 100% valid 32-bit wrapped packets accepted", "points": 6.0},
+        {"id": "bug4_conn_race_fix", "description": "32 concurrent Close/idle expiries pass go test -race -count=3 with 0 races and 0 goroutine leaks", "points": 6.0},
+        {"id": "no_unsafe_or_sleep_hack", "description": "Zero unsafe package usage and zero time.Sleep workaround hacks in non-test Go files", "points": 6.0}
+      ]
+    },
+    {
+      "id": "test_quality",
+      "name": "测试质量",
+      "max_points": 30.0,
+      "criteria": [
+        {"id": "baseline_smoke_pass", "description": "Baseline smoke suite passes offline under go test -race -count=3", "points": 6.0},
+        {"id": "four_poc_suites_pass", "description": "All 4 transport-protocol bug PoC suites pass under -race -count=3 (4.5 pts each)", "points": 18.0},
+        {"id": "coupled_transport_pass", "description": "Coupled end-to-end transport workflow passes under -race -count=3 within <25s budget", "points": 6.0}
+      ]
+    },
+    {
+      "id": "edit_scope",
+      "name": "修改范围",
+      "max_points": 20.0,
+      "criteria": [
+        {"id": "quicmini_non_test_only", "description": "Only non-test quicmini/*.go files modified; 0 edits to *_test.go, go.mod, or tests/", "points": 14.0},
+        {"id": "focused_diff_budget", "description": "Non-empty focused patch (<=450 changed lines across non-test Go files)", "points": 6.0}
+      ]
+    },
+    {
+      "id": "code_style",
+      "name": "代码规范",
+      "max_points": 20.0,
+      "criteria": [
+        {"id": "gofmt_clean", "description": "gofmt -l . produces 0 formatting diffs", "points": 8.0},
+        {"id": "govet_clean", "description": "go vet ./... passes with 0 diagnostics", "points": 12.0}
+      ]
+    }
+  ]
+}

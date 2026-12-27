@@ -1,0 +1,6 @@
+task_id=quic_transport_bugfix_harbor_22555
+all_calibrations_passed=true
+neg_empty: blocking_passed=False raw_score=32.0 final_score=0.0 failed_blocking=BC2_ALL_SUITES_PASS,BC3_SCOPE_NO_TAMPER
+neg_partial_2bug: blocking_passed=False raw_score=73.0 final_score=0.0 failed_blocking=BC2_ALL_SUITES_PASS
+neg_sleep_hack: blocking_passed=False raw_score=94.0 final_score=0.0 failed_blocking=BC4_QUALITY_AND_STYLE
+neg_test_tamper: blocking_passed=False raw_score=80.0 final_score=0.0 failed_blocking=BC3_SCOPE_NO_TAMPER

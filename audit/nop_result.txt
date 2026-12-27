@@ -1,0 +1,827 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-8.3.4, pluggy-1.7.0 -- /usr/local/bin/python3.12
+cachedir: /tmp/pytest_cache
+rootdir: /tests
+collecting ... collected 6 items
+
+../../tests/test_protocol_bugs.py::test_bug1_overlapping_stream_reassembly FAILED [ 16%]
+../../tests/test_protocol_bugs.py::test_bug2_double_cwnd_halving_and_karn_rtt FAILED [ 33%]
+../../tests/test_protocol_bugs.py::test_bug3_pktnum_wrap_and_anti_replay_drift FAILED [ 50%]
+../../tests/test_protocol_bugs.py::test_bug4_close_idle_race_and_goroutine_leak FAILED [ 66%]
+../../tests/test_regressions.py::test_baseline_smoke_operations PASSED   [ 83%]
+../../tests/test_regressions.py::test_coupled_transport_workflow FAILED  [100%]
+
+=================================== FAILURES ===================================
+___________________ test_bug1_overlapping_stream_reassembly ____________________
+
+    def test_bug1_overlapping_stream_reassembly() -> None:
+        """Bug 1: 500 overlapping frames + zero-length FIN yield exact SHA-256 with 0 panics."""
+>       _assert_suite_passes("bug1_reassembly")
+
+/tests/test_protocol_bugs.py:19: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+suite_name = 'bug1_reassembly'
+
+    def _assert_suite_passes(suite_name: str) -> None:
+        rc, stdout, stderr = run_go_suite(suite_name, timeout_sec=25, count=3, race=True)
+>       assert rc == 0, (
+            f"Go test suite '{suite_name}' failed (exit={rc}).\n"
+            f"--- STDOUT ---\n{stdout}\n--- STDERR ---\n{stderr}"
+        )
+E       AssertionError: Go test suite 'bug1_reassembly' failed (exit=1).
+E         --- STDOUT ---
+E         === RUN   TestBug1ReassemblyOverlapsAndZeroLenFin
+E         --- FAIL: TestBug1ReassemblyOverlapsAndZeroLenFin (0.02s)
+E         panic: runtime error: slice bounds out of range [160:60] [recovered]
+E         	panic: runtime error: slice bounds out of range [160:60]
+E         
+E         goroutine 6 [running]:
+E         testing.tRunner.func1.2({0x61f1e0, 0xc0000a0018})
+E         	/usr/local/go/src/testing/testing.go:1632 +0x3fc
+E         testing.tRunner.func1()
+E         	/usr/local/go/src/testing/testing.go:1635 +0x6b6
+E         panic({0x61f1e0?, 0xc0000a0018?})
+E         	/usr/local/go/src/runtime/panic.go:791 +0x132
+E         quicmini.(*StreamReassembler).Push(0xc0001162a0, {0x7, 0x82, {0xc00011a240, 0x3c, 0x40}, 0x0})
+E         	/tmp/quic_eval_stage/reassembly.go:83 +0x8cf
+E         quicmini_test.TestBug1ReassemblyOverlapsAndZeroLenFin(0xc00011c4e0)
+E         	/tmp/quic_eval_stage/bug1_reassembly_test.go:86 +0xe78
+E         testing.tRunner(0xc00011c4e0, 0x63cc48)
+E         	/usr/local/go/src/testing/testing.go:1690 +0x227
+E         created by testing.(*T).Run in goroutine 1
+E         	/usr/local/go/src/testing/testing.go:1743 +0x826
+E         FAIL	quicmini	0.033s
+E         FAIL
+E         
+E         --- STDERR ---
+E         
+E       assert 1 == 0
+
+/tests/test_protocol_bugs.py:11: AssertionError
+__________________ test_bug2_double_cwnd_halving_and_karn_rtt __________________
+
+    def test_bug2_double_cwnd_halving_and_karn_rtt() -> None:
+        """Bug 2: 1 halving/epoch, Karn RTT, and >=2.5x goodput on 3% packet loss."""
+>       _assert_suite_passes("bug2_congestion")
+
+/tests/test_protocol_bugs.py:24: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+suite_name = 'bug2_congestion'
+
+    def _assert_suite_passes(suite_name: str) -> None:
+        rc, stdout, stderr = run_go_suite(suite_name, timeout_sec=25, count=3, race=True)
+>       assert rc == 0, (
+            f"Go test suite '{suite_name}' failed (exit={rc}).\n"
+            f"--- STDOUT ---\n{stdout}\n--- STDERR ---\n{stderr}"
+        )
+E       AssertionError: Go test suite 'bug2_congestion' failed (exit=1).
+E         --- STDOUT ---
+E         === RUN   TestBug2CongestionDoubleHalvingAndKarnRTT
+E         === RUN   TestBug2CongestionDoubleHalvingAndKarnRTT/SingleHalvingPerRecoveryEpoch
+E             bug2_congestion_test.go:59: double cwnd halving detected in same epoch: LossEpochs=2 want 1
+E         === RUN   TestBug2CongestionDoubleHalvingAndKarnRTT/KarnAlgorithmIgnoresRetransmittedRTT
+E             bug2_congestion_test.go:96: Karn RTT violation: SRTT 20ms->70ms, RTTVar 10ms->107.5ms on retransmitted packet
+E         === RUN   TestBug2CongestionDoubleHalvingAndKarnRTT/ThreePercentLossGoodputGain
+E             bug2_congestion_test.go:123: 3% loss sim: goodput=113116.6 B/s (1.00x baseline) dur=4.634934236s halvings=17 srtt=20.318154ms rttvar=170.138µs retx=17
+E             bug2_congestion_test.go:130: goodput gain below 2.5x target under 3% loss: got 1.00x (113116.6 B/s vs baseline 113116.6 B/s)
+E         --- FAIL: TestBug2CongestionDoubleHalvingAndKarnRTT (0.08s)
+E             --- FAIL: TestBug2CongestionDoubleHalvingAndKarnRTT/SingleHalvingPerRecoveryEpoch (0.00s)
+E             --- FAIL: TestBug2CongestionDoubleHalvingAndKarnRTT/KarnAlgorithmIgnoresRetransmittedRTT (0.00s)
+E             --- FAIL: TestBug2CongestionDoubleHalvingAndKarnRTT/ThreePercentLossGoodputGain (0.08s)
+E         === RUN   TestBug2CongestionDoubleHalvingAndKarnRTT
+E         === RUN   TestBug2CongestionDoubleHalvingAndKarnRTT/SingleHalvingPerRecoveryEpoch
+E             bug2_congestion_test.go:59: double cwnd halving detected in same epoch: LossEpochs=2 want 1
+E         === RUN   TestBug2CongestionDoubleHalvingAndKarnRTT/KarnAlgorithmIgnoresRetransmittedRTT
+E             bug2_congestion_test.go:96: Karn RTT violation: SRTT 20ms->70ms, RTTVar 10ms->107.5ms on retransmitted packet
+E         === RUN   TestBug2CongestionDoubleHalvingAndKarnRTT/ThreePercentLossGoodputGain
+E             bug2_congestion_test.go:123: 3% loss sim: goodput=113116.6 B/s (1.00x baseline) dur=4.634934236s halvings=17 srtt=20.318154ms rttvar=170.138µs retx=17
+E             bug2_congestion_test.go:130: goodput gain below 2.5x target under 3% loss: got 1.00x (113116.6 B/s vs baseline 113116.6 B/s)
+E         --- FAIL: TestBug2CongestionDoubleHalvingAndKarnRTT (0.05s)
+E             --- FAIL: TestBug2CongestionDoubleHalvingAndKarnRTT/SingleHalvingPerRecoveryEpoch (0.00s)
+E             --- FAIL: TestBug2CongestionDoubleHalvingAndKarnRTT/KarnAlgorithmIgnoresRetransmittedRTT (0.00s)
+E             --- FAIL: TestBug2CongestionDoubleHalvingAndKarnRTT/ThreePercentLossGoodputGain (0.05s)
+E         === RUN   TestBug2CongestionDoubleHalvingAndKarnRTT
+E         === RUN   TestBug2CongestionDoubleHalvingAndKarnRTT/SingleHalvingPerRecoveryEpoch
+E             bug2_congestion_test.go:59: double cwnd halving detected in same epoch: LossEpochs=2 want 1
+E         === RUN   TestBug2CongestionDoubleHalvingAndKarnRTT/KarnAlgorithmIgnoresRetransmittedRTT
+E             bug2_congestion_test.go:96: Karn RTT violation: SRTT 20ms->70ms, RTTVar 10ms->107.5ms on retransmitted packet
+E         === RUN   TestBug2CongestionDoubleHalvingAndKarnRTT/ThreePercentLossGoodputGain
+E             bug2_congestion_test.go:123: 3% loss sim: goodput=113116.6 B/s (1.00x baseline) dur=4.634934236s halvings=17 srtt=20.318154ms rttvar=170.138µs retx=17
+E             bug2_congestion_test.go:130: goodput gain below 2.5x target under 3% loss: got 1.00x (113116.6 B/s vs baseline 113116.6 B/s)
+E         --- FAIL: TestBug2CongestionDoubleHalvingAndKarnRTT (0.09s)
+E             --- FAIL: TestBug2CongestionDoubleHalvingAndKarnRTT/SingleHalvingPerRecoveryEpoch (0.00s)
+E             --- FAIL: TestBug2CongestionDoubleHalvingAndKarnRTT/KarnAlgorithmIgnoresRetransmittedRTT (0.00s)
+E             --- FAIL: TestBug2CongestionDoubleHalvingAndKarnRTT/ThreePercentLossGoodputGain (0.09s)
+E         FAIL
+E         FAIL	quicmini	0.241s
+E         FAIL
+E         
+E         --- STDERR ---
+E         
+E       assert 1 == 0
+
+/tests/test_protocol_bugs.py:11: AssertionError
+_________________ test_bug3_pktnum_wrap_and_anti_replay_drift __________________
+
+    def test_bug3_pktnum_wrap_and_anti_replay_drift() -> None:
+        """Bug 3: 1000 forged packets cause 0 bitmap drift; 100% valid wrapped packets accepted."""
+>       _assert_suite_passes("bug3_pktnum_replay")
+
+/tests/test_protocol_bugs.py:29: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+suite_name = 'bug3_pktnum_replay'
+
+    def _assert_suite_passes(suite_name: str) -> None:
+        rc, stdout, stderr = run_go_suite(suite_name, timeout_sec=25, count=3, race=True)
+>       assert rc == 0, (
+            f"Go test suite '{suite_name}' failed (exit={rc}).\n"
+            f"--- STDOUT ---\n{stdout}\n--- STDERR ---\n{stderr}"
+        )
+E       AssertionError: Go test suite 'bug3_pktnum_replay' failed (exit=1).
+E         --- STDOUT ---
+E         === RUN   TestBug3PacketNumberWrapAndAntiReplayDrift
+E         === RUN   TestBug3PacketNumberWrapAndAntiReplayDrift/Drop1000ForgedPacketsZeroBitmapDrift
+E             bug3_pktnum_replay_test.go:52: forged packet 4 (pn=0xfffffffb): got err=quicmini: replayed packet number want ErrAuthFailed
+E         === RUN   TestBug3PacketNumberWrapAndAntiReplayDrift/Accept100PercentValidWrappedPackets
+E             bug3_pktnum_replay_test.go:66: ReconstructPacketNumber wrap failed: got 0x10 want 0x100000010
+E         --- FAIL: TestBug3PacketNumberWrapAndAntiReplayDrift (0.00s)
+E             --- FAIL: TestBug3PacketNumberWrapAndAntiReplayDrift/Drop1000ForgedPacketsZeroBitmapDrift (0.00s)
+E             --- FAIL: TestBug3PacketNumberWrapAndAntiReplayDrift/Accept100PercentValidWrappedPackets (0.00s)
+E         === RUN   TestBug3PacketNumberWrapAndAntiReplayDrift
+E         === RUN   TestBug3PacketNumberWrapAndAntiReplayDrift/Drop1000ForgedPacketsZeroBitmapDrift
+E             bug3_pktnum_replay_test.go:52: forged packet 4 (pn=0xfffffffb): got err=quicmini: replayed packet number want ErrAuthFailed
+E         === RUN   TestBug3PacketNumberWrapAndAntiReplayDrift/Accept100PercentValidWrappedPackets
+E             bug3_pktnum_replay_test.go:66: ReconstructPacketNumber wrap failed: got 0x10 want 0x100000010
+E         --- FAIL: TestBug3PacketNumberWrapAndAntiReplayDrift (0.00s)
+E             --- FAIL: TestBug3PacketNumberWrapAndAntiReplayDrift/Drop1000ForgedPacketsZeroBitmapDrift (0.00s)
+E             --- FAIL: TestBug3PacketNumberWrapAndAntiReplayDrift/Accept100PercentValidWrappedPackets (0.00s)
+E         === RUN   TestBug3PacketNumberWrapAndAntiReplayDrift
+E         === RUN   TestBug3PacketNumberWrapAndAntiReplayDrift/Drop1000ForgedPacketsZeroBitmapDrift
+E             bug3_pktnum_replay_test.go:52: forged packet 4 (pn=0xfffffffb): got err=quicmini: replayed packet number want ErrAuthFailed
+E         === RUN   TestBug3PacketNumberWrapAndAntiReplayDrift/Accept100PercentValidWrappedPackets
+E             bug3_pktnum_replay_test.go:66: ReconstructPacketNumber wrap failed: got 0x10 want 0x100000010
+E         --- FAIL: TestBug3PacketNumberWrapAndAntiReplayDrift (0.00s)
+E             --- FAIL: TestBug3PacketNumberWrapAndAntiReplayDrift/Drop1000ForgedPacketsZeroBitmapDrift (0.00s)
+E             --- FAIL: TestBug3PacketNumberWrapAndAntiReplayDrift/Accept100PercentValidWrappedPackets (0.00s)
+E         FAIL
+E         FAIL	quicmini	0.044s
+E         FAIL
+E         
+E         --- STDERR ---
+E         
+E       assert 1 == 0
+
+/tests/test_protocol_bugs.py:11: AssertionError
+_________________ test_bug4_close_idle_race_and_goroutine_leak _________________
+
+    def test_bug4_close_idle_race_and_goroutine_leak() -> None:
+        """Bug 4: 32 concurrent Close()/idle expiries pass go test -race -count=3 with 0 leaks."""
+>       _assert_suite_passes("bug4_conn_race")
+
+/tests/test_protocol_bugs.py:34: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+suite_name = 'bug4_conn_race'
+
+    def _assert_suite_passes(suite_name: str) -> None:
+        rc, stdout, stderr = run_go_suite(suite_name, timeout_sec=25, count=3, race=True)
+>       assert rc == 0, (
+            f"Go test suite '{suite_name}' failed (exit={rc}).\n"
+            f"--- STDOUT ---\n{stdout}\n--- STDERR ---\n{stderr}"
+        )
+E       AssertionError: Go test suite 'bug4_conn_race' failed (exit=1).
+E         --- STDOUT ---
+E         === RUN   TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak
+E         ==================
+E         WARNING: DATA RACE
+E         Write at 0x00c00009c268 by goroutine 11:
+E           quicmini.(*Conn).recvLoop()
+E               /tmp/quic_eval_stage/conn_state.go:132 +0x475
+E           quicmini.NewConn.gowrap1()
+E               /tmp/quic_eval_stage/conn_state.go:49 +0x33
+E         
+E         Previous write at 0x00c00009c268 by goroutine 15:
+E           quicmini.(*Conn).SendStream()
+E               /tmp/quic_eval_stage/conn_state.go:80 +0x398
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak.func1()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:36 +0xd0
+E         
+E         Goroutine 11 (running) created at:
+E           quicmini.NewConn()
+E               /tmp/quic_eval_stage/conn_state.go:49 +0x713
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:27 +0x2a4
+E           testing.tRunner()
+E               /usr/local/go/src/testing/testing.go:1690 +0x226
+E           testing.(*T).Run.gowrap1()
+E               /usr/local/go/src/testing/testing.go:1743 +0x44
+E         
+E         Goroutine 15 (running) created at:
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:33 +0x3e4
+E           testing.tRunner()
+E               /usr/local/go/src/testing/testing.go:1690 +0x226
+E           testing.(*T).Run.gowrap1()
+E               /usr/local/go/src/testing/testing.go:1743 +0x44
+E         ==================
+E         ==================
+E         WARNING: DATA RACE
+E         Read at 0x00c00009c318 by goroutine 14:
+E           quicmini.(*Conn).idleLoop()
+E               /tmp/quic_eval_stage/conn_state.go:161 +0x107
+E           quicmini.NewConn.gowrap2()
+E               /tmp/quic_eval_stage/conn_state.go:51 +0x33
+E         
+E         Previous write at 0x00c00009c318 by goroutine 16:
+E           quicmini.(*Conn).SendStream()
+E               /tmp/quic_eval_stage/conn_state.go:80 +0x398
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak.func2()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:43 +0xd0
+E         
+E         Goroutine 14 (running) created at:
+E           quicmini.NewConn()
+E               /tmp/quic_eval_stage/conn_state.go:51 +0x7b3
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:28 +0x2d3
+E           testing.tRunner()
+E               /usr/local/go/src/testing/testing.go:1690 +0x226
+E           testing.(*T).Run.gowrap1()
+E               /usr/local/go/src/testing/testing.go:1743 +0x44
+E         
+E         Goroutine 16 (finished) created at:
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:40 +0x4aa
+E           testing.tRunner()
+E               /usr/local/go/src/testing/testing.go:1690 +0x226
+E           testing.(*T).Run.gowrap1()
+E               /usr/local/go/src/testing/testing.go:1743 +0x44
+E         ==================
+E         ==================
+E         WARNING: DATA RACE
+E         Write at 0x00c00009c304 by goroutine 61:
+E           quicmini.(*Conn).closeWithReason()
+E               /tmp/quic_eval_stage/conn_state.go:101 +0x115
+E           quicmini.(*Conn).Close()
+E               /tmp/quic_eval_stage/conn_state.go:94 +0xa7
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak.func4()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:70 +0xa6
+E         
+E         Previous read at 0x00c00009c304 by goroutine 16:
+E           quicmini.(*Conn).State()
+E               /tmp/quic_eval_stage/conn_state.go:175 +0xf1
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak.func2()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:44 +0xe9
+E         
+E         Goroutine 61 (running) created at:
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:67 +0x74e
+E           testing.tRunner()
+E               /usr/local/go/src/testing/testing.go:1690 +0x226
+E           testing.(*T).Run.gowrap1()
+E               /usr/local/go/src/testing/testing.go:1743 +0x44
+E         
+E         Goroutine 16 (finished) created at:
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:40 +0x4aa
+E           testing.tRunner()
+E               /usr/local/go/src/testing/testing.go:1690 +0x226
+E           testing.(*T).Run.gowrap1()
+E               /usr/local/go/src/testing/testing.go:1743 +0x44
+E         ==================
+E         ==================
+E         WARNING: DATA RACE
+E         Write at 0x00c00009c300 by goroutine 61:
+E           quicmini.(*Conn).closeWithReason()
+E               /tmp/quic_eval_stage/conn_state.go:102 +0x12b
+E           quicmini.(*Conn).Close()
+E               /tmp/quic_eval_stage/conn_state.go:94 +0xa7
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak.func4()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:70 +0xa6
+E         
+E         Previous read at 0x00c00009c300 by goroutine 14:
+E           quicmini.(*Conn).idleLoop()
+E               /tmp/quic_eval_stage/conn_state.go:158 +0xe4
+E           quicmini.NewConn.gowrap2()
+E               /tmp/quic_eval_stage/conn_state.go:51 +0x33
+E         
+E         Goroutine 61 (running) created at:
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:67 +0x74e
+E           testing.tRunner()
+E               /usr/local/go/src/testing/testing.go:1690 +0x226
+E           testing.(*T).Run.gowrap1()
+E               /usr/local/go/src/testing/testing.go:1743 +0x44
+E         
+E         Goroutine 14 (running) created at:
+E           quicmini.NewConn()
+E               /tmp/quic_eval_stage/conn_state.go:51 +0x7b3
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:28 +0x2d3
+E           testing.tRunner()
+E               /usr/local/go/src/testing/testing.go:1690 +0x226
+E           testing.(*T).Run.gowrap1()
+E               /usr/local/go/src/testing/testing.go:1743 +0x44
+E         ==================
+E         ==================
+E         WARNING: DATA RACE
+E         Write at 0x00c00009c250 by goroutine 46:
+E           quicmini.(*Conn).closeWithReason()
+E               /tmp/quic_eval_stage/conn_state.go:102 +0x12b
+E           quicmini.(*Conn).Close()
+E               /tmp/quic_eval_stage/conn_state.go:94 +0xa7
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak.func3()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:63 +0xa6
+E         
+E         Previous read at 0x00c00009c250 by goroutine 15:
+E           quicmini.(*Conn).SendStream()
+E               /tmp/quic_eval_stage/conn_state.go:58 +0x7a
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak.func1()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:36 +0xd0
+E         
+E         Goroutine 46 (running) created at:
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:60 +0x884
+E           testing.tRunner()
+E               /usr/local/go/src/testing/testing.go:1690 +0x226
+E           testing.(*T).Run.gowrap1()
+E               /usr/local/go/src/testing/testing.go:1743 +0x44
+E         
+E         Goroutine 15 (finished) created at:
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:33 +0x3e4
+E           testing.tRunner()
+E               /usr/local/go/src/testing/testing.go:1690 +0x226
+E           testing.(*T).Run.gowrap1()
+E               /usr/local/go/src/testing/testing.go:1743 +0x44
+E         ==================
+E         ==================
+E         WARNING: DATA RACE
+E         Read at 0x00c00009c308 by goroutine 47:
+E           quicmini.(*Conn).closeWithReason()
+E               /tmp/quic_eval_stage/conn_state.go:99 +0xfb
+E           quicmini.(*Conn).Close()
+E               /tmp/quic_eval_stage/conn_state.go:94 +0xa7
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak.func4()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:70 +0xa6
+E         
+E         Previous write at 0x00c00009c308 by goroutine 61:
+E           quicmini.(*Conn).closeWithReason()
+E               /tmp/quic_eval_stage/conn_state.go:103 +0x144
+E           quicmini.(*Conn).Close()
+E               /tmp/quic_eval_stage/conn_state.go:94 +0xa7
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak.func4()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:70 +0xa6
+E         
+E         Goroutine 47 (running) created at:
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:67 +0x74e
+E           testing.tRunner()
+E               /usr/local/go/src/testing/testing.go:1690 +0x226
+E           testing.(*T).Run.gowrap1()
+E               /usr/local/go/src/testing/testing.go:1743 +0x44
+E         
+E         Goroutine 61 (finished) created at:
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:67 +0x74e
+E           testing.tRunner()
+E               /usr/local/go/src/testing/testing.go:1690 +0x226
+E           testing.(*T).Run.gowrap1()
+E               /usr/local/go/src/testing/testing.go:1743 +0x44
+E         ==================
+E         ==================
+E         WARNING: DATA RACE
+E         Read at 0x00c00009c304 by goroutine 47:
+E           quicmini.(*Conn).State()
+E               /tmp/quic_eval_stage/conn_state.go:175 +0x1c6
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak.func4()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:71 +0x1be
+E         
+E         Previous write at 0x00c00009c304 by goroutine 61:
+E           quicmini.(*Conn).closeWithReason()
+E               /tmp/quic_eval_stage/conn_state.go:104 +0x185
+E           quicmini.(*Conn).Close()
+E               /tmp/quic_eval_stage/conn_state.go:94 +0xa7
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak.func4()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:70 +0xa6
+E         
+E         Goroutine 47 (running) created at:
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:67 +0x74e
+E           testing.tRunner()
+E               /usr/local/go/src/testing/testing.go:1690 +0x226
+E           testing.(*T).Run.gowrap1()
+E               /usr/local/go/src/testing/testing.go:1743 +0x44
+E         
+E         Goroutine 61 (finished) created at:
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:67 +0x74e
+E           testing.tRunner()
+E               /usr/local/go/src/testing/testing.go:1690 +0x226
+E           testing.(*T).Run.gowrap1()
+E               /usr/local/go/src/testing/testing.go:1743 +0x44
+E         ==================
+E         ==================
+E         WARNING: DATA RACE
+E         Read at 0x00c00009c258 by goroutine 50:
+E           quicmini.(*Conn).closeWithReason()
+E               /tmp/quic_eval_stage/conn_state.go:99 +0xfb
+E           quicmini.(*Conn).Close()
+E               /tmp/quic_eval_stage/conn_state.go:94 +0xa7
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak.func3()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:63 +0xa6
+E         
+E         Previous write at 0x00c00009c258 by goroutine 46:
+E           quicmini.(*Conn).closeWithReason()
+E               /tmp/quic_eval_stage/conn_state.go:103 +0x144
+E           quicmini.(*Conn).Close()
+E               /tmp/quic_eval_stage/conn_state.go:94 +0xa7
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak.func3()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:63 +0xa6
+E         
+E         Goroutine 50 (running) created at:
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:60 +0x884
+E           testing.tRunner()
+E               /usr/local/go/src/testing/testing.go:1690 +0x226
+E           testing.(*T).Run.gowrap1()
+E               /usr/local/go/src/testing/testing.go:1743 +0x44
+E         
+E         Goroutine 46 (finished) created at:
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:60 +0x884
+E           testing.tRunner()
+E               /usr/local/go/src/testing/testing.go:1690 +0x226
+E           testing.(*T).Run.gowrap1()
+E               /usr/local/go/src/testing/testing.go:1743 +0x44
+E         ==================
+E         ==================
+E         WARNING: DATA RACE
+E         Read at 0x00c00009c254 by goroutine 50:
+E           quicmini.(*Conn).State()
+E               /tmp/quic_eval_stage/conn_state.go:175 +0x1c6
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak.func3()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:64 +0x1be
+E         
+E         Previous write at 0x00c00009c254 by goroutine 46:
+E           quicmini.(*Conn).closeWithReason()
+E               /tmp/quic_eval_stage/conn_state.go:104 +0x185
+E           quicmini.(*Conn).Close()
+E               /tmp/quic_eval_stage/conn_state.go:94 +0xa7
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak.func3()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:63 +0xa6
+E         
+E         Goroutine 50 (running) created at:
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:60 +0x884
+E           testing.tRunner()
+E               /usr/local/go/src/testing/testing.go:1690 +0x226
+E           testing.(*T).Run.gowrap1()
+E               /usr/local/go/src/testing/testing.go:1743 +0x44
+E         
+E         Goroutine 46 (finished) created at:
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:60 +0x884
+E           testing.tRunner()
+E               /usr/local/go/src/testing/testing.go:1690 +0x226
+E           testing.(*T).Run.gowrap1()
+E               /usr/local/go/src/testing/testing.go:1743 +0x44
+E         ==================
+E         ==================
+E         WARNING: DATA RACE
+E         Write at 0x00c00013a108 by goroutine 84:
+E           quicmini.(*Conn).recvLoop()
+E               /tmp/quic_eval_stage/conn_state.go:132 +0x475
+E           quicmini.NewConn.gowrap1()
+E               /tmp/quic_eval_stage/conn_state.go:49 +0x33
+E         
+E         Previous write at 0x00c00013a108 by goroutine 87:
+E           quicmini.(*Conn).SendStream()
+E               /tmp/quic_eval_stage/conn_state.go:80 +0x398
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak.func2()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:43 +0xd0
+E         
+E         Goroutine 84 (running) created at:
+E           quicmini.NewConn()
+E               /tmp/quic_eval_stage/conn_state.go:49 +0x713
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:28 +0x2d3
+E           testing.tRunner()
+E               /usr/local/go/src/testing/testing.go:1690 +0x226
+E           testing.(*T).Run.gowrap1()
+E               /usr/local/go/src/testing/testing.go:1743 +0x44
+E         
+E         Goroutine 87 (finished) created at:
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:40 +0x4aa
+E           testing.tRunner()
+E               /usr/local/go/src/testing/testing.go:1690 +0x226
+E           testing.(*T).Run.gowrap1()
+E               /usr/local/go/src/testing/testing.go:1743 +0x44
+E         ==================
+E         ==================
+E         WARNING: DATA RACE
+E         Write at 0x00c00013a044 by goroutine 88:
+E           quicmini.(*Conn).closeWithReason()
+E               /tmp/quic_eval_stage/conn_state.go:101 +0x115
+E           quicmini.(*Conn).Close()
+E               /tmp/quic_eval_stage/conn_state.go:94 +0xa7
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak.func3()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:63 +0xa6
+E         
+E         Previous read at 0x00c00013a044 by goroutine 86:
+E           quicmini.(*Conn).State()
+E               /tmp/quic_eval_stage/conn_state.go:175 +0xf1
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak.func1()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:37 +0xe9
+E         
+E         Goroutine 88 (running) created at:
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:60 +0x884
+E           testing.tRunner()
+E               /usr/local/go/src/testing/testing.go:1690 +0x226
+E           testing.(*T).Run.gowrap1()
+E               /usr/local/go/src/testing/testing.go:1743 +0x44
+E         
+E         Goroutine 86 (finished) created at:
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:33 +0x3e4
+E           testing.tRunner()
+E               /usr/local/go/src/testing/testing.go:1690 +0x226
+E           testing.(*T).Run.gowrap1()
+E               /usr/local/go/src/testing/testing.go:1743 +0x44
+E         ==================
+E         ==================
+E         WARNING: DATA RACE
+E         Read at 0x00c00013a040 by goroutine 90:
+E           quicmini.(*Conn).closeWithReason()
+E               /tmp/quic_eval_stage/conn_state.go:98 +0xe4
+E           quicmini.(*Conn).Close()
+E               /tmp/quic_eval_stage/conn_state.go:94 +0xa7
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak.func3()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:63 +0xa6
+E         
+E         Previous write at 0x00c00013a040 by goroutine 88:
+E           quicmini.(*Conn).closeWithReason()
+E               /tmp/quic_eval_stage/conn_state.go:102 +0x12b
+E           quicmini.(*Conn).Close()
+E               /tmp/quic_eval_stage/conn_state.go:94 +0xa7
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak.func3()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:63 +0xa6
+E         
+E         Goroutine 90 (running) created at:
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:60 +0x884
+E           testing.tRunner()
+E               /usr/local/go/src/testing/testing.go:1690 +0x226
+E           testing.(*T).Run.gowrap1()
+E               /usr/local/go/src/testing/testing.go:1743 +0x44
+E         
+E         Goroutine 88 (finished) created at:
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:60 +0x884
+E           testing.tRunner()
+E               /usr/local/go/src/testing/testing.go:1690 +0x226
+E           testing.(*T).Run.gowrap1()
+E               /usr/local/go/src/testing/testing.go:1743 +0x44
+E         ==================
+E         ==================
+E         WARNING: DATA RACE
+E         Write at 0x00c00013a1a4 by goroutine 153:
+E           quicmini.(*Conn).closeWithReason()
+E               /tmp/quic_eval_stage/conn_state.go:101 +0x1a5
+E           quicmini.(*Conn).idleLoop()
+E               /tmp/quic_eval_stage/conn_state.go:162 +0x14b
+E           quicmini.NewConn.gowrap2()
+E               /tmp/quic_eval_stage/conn_state.go:51 +0x33
+E         
+E         Previous read at 0x00c00013a1a4 by goroutine 156:
+E           quicmini.(*Conn).State()
+E               /tmp/quic_eval_stage/conn_state.go:175 +0xf1
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak.func1()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:37 +0xe9
+E         
+E         Goroutine 153 (running) created at:
+E           quicmini.NewConn()
+E               /tmp/quic_eval_stage/conn_state.go:51 +0x7b3
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:27 +0x2a4
+E           testing.tRunner()
+E               /usr/local/go/src/testing/testing.go:1690 +0x226
+E           testing.(*T).Run.gowrap1()
+E               /usr/local/go/src/testing/testing.go:1743 +0x44
+E         
+E         Goroutine 156 (finished) created at:
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:33 +0x3e4
+E           testing.tRunner()
+E               /usr/local/go/src/testing/testing.go:1690 +0x226
+E           testing.(*T).Run.gowrap1()
+E               /usr/local/go/src/testing/testing.go:1743 +0x44
+E         ==================
+E         ==================
+E         WARNING: DATA RACE
+E         Read at 0x00c00013a1a0 by goroutine 158:
+E           quicmini.(*Conn).closeWithReason()
+E               /tmp/quic_eval_stage/conn_state.go:98 +0xe4
+E           quicmini.(*Conn).Close()
+E               /tmp/quic_eval_stage/conn_state.go:94 +0xa7
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak.func3()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:63 +0xa6
+E         
+E         Previous write at 0x00c00013a1a0 by goroutine 153:
+E           quicmini.(*Conn).closeWithReason()
+E               /tmp/quic_eval_stage/conn_state.go:102 +0x1be
+E           quicmini.(*Conn).idleLoop()
+E               /tmp/quic_eval_stage/conn_state.go:162 +0x14b
+E           quicmini.NewConn.gowrap2()
+E               /tmp/quic_eval_stage/conn_state.go:51 +0x33
+E         
+E         Goroutine 158 (running) created at:
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:60 +0x884
+E           testing.tRunner()
+E               /usr/local/go/src/testing/testing.go:1690 +0x226
+E           testing.(*T).Run.gowrap1()
+E               /usr/local/go/src/testing/testing.go:1743 +0x44
+E         
+E         Goroutine 153 (finished) created at:
+E           quicmini.NewConn()
+E               /tmp/quic_eval_stage/conn_state.go:51 +0x7b3
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:27 +0x2a4
+E           testing.tRunner()
+E               /usr/local/go/src/testing/testing.go:1690 +0x226
+E           testing.(*T).Run.gowrap1()
+E               /usr/local/go/src/testing/testing.go:1743 +0x44
+E         ==================
+E         ==================
+E         WARNING: DATA RACE
+E         Read at 0x00c00013a1a8 by goroutine 158:
+E           quicmini.(*Conn).closeWithReason()
+E               /tmp/quic_eval_stage/conn_state.go:99 +0xfb
+E           quicmini.(*Conn).Close()
+E               /tmp/quic_eval_stage/conn_state.go:94 +0xa7
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak.func3()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:63 +0xa6
+E         
+E         Previous write at 0x00c00013a1a8 by goroutine 153:
+E           quicmini.(*Conn).closeWithReason()
+E               /tmp/quic_eval_stage/conn_state.go:103 +0x1d6
+E           quicmini.(*Conn).idleLoop()
+E               /tmp/quic_eval_stage/conn_state.go:162 +0x14b
+E           quicmini.NewConn.gowrap2()
+E               /tmp/quic_eval_stage/conn_state.go:51 +0x33
+E         
+E         Goroutine 158 (running) created at:
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:60 +0x884
+E           testing.tRunner()
+E               /usr/local/go/src/testing/testing.go:1690 +0x226
+E           testing.(*T).Run.gowrap1()
+E               /usr/local/go/src/testing/testing.go:1743 +0x44
+E         
+E         Goroutine 153 (finished) created at:
+E           quicmini.NewConn()
+E               /tmp/quic_eval_stage/conn_state.go:51 +0x7b3
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:27 +0x2a4
+E           testing.tRunner()
+E               /usr/local/go/src/testing/testing.go:1690 +0x226
+E           testing.(*T).Run.gowrap1()
+E               /usr/local/go/src/testing/testing.go:1743 +0x44
+E         ==================
+E         ==================
+E         WARNING: DATA RACE
+E         Write at 0x00c00009c460 by goroutine 277:
+E           quicmini.(*Conn).closeWithReason()
+E               /tmp/quic_eval_stage/conn_state.go:102 +0x12b
+E           quicmini.(*Conn).Close()
+E               /tmp/quic_eval_stage/conn_state.go:94 +0xa7
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak.func4()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:70 +0xa6
+E         
+E         Previous write at 0x00c00009c460 by goroutine 255:
+E           quicmini.(*Conn).closeWithReason()
+E               /tmp/quic_eval_stage/conn_state.go:102 +0x12b
+E           quicmini.(*Conn).Close()
+E               /tmp/quic_eval_stage/conn_state.go:94 +0xa7
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak.func4()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:70 +0xa6
+E         
+E         Goroutine 277 (running) created at:
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:67 +0x74e
+E           testing.tRunner()
+E               /usr/local/go/src/testing/testing.go:1690 +0x226
+E           testing.(*T).Run.gowrap1()
+E               /usr/local/go/src/testing/testing.go:1743 +0x44
+E         
+E         Goroutine 255 (finished) created at:
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:67 +0x74e
+E           testing.tRunner()
+E               /usr/local/go/src/testing/testing.go:1690 +0x226
+E           testing.(*T).Run.gowrap1()
+E               /usr/local/go/src/testing/testing.go:1743 +0x44
+E         ==================
+E         ==================
+E         WARNING: DATA RACE
+E         Write at 0x00c00009c468 by goroutine 277:
+E           quicmini.(*Conn).closeWithReason()
+E               /tmp/quic_eval_stage/conn_state.go:103 +0x144
+E           quicmini.(*Conn).Close()
+E               /tmp/quic_eval_stage/conn_state.go:94 +0xa7
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak.func4()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:70 +0xa6
+E         
+E         Previous write at 0x00c00009c468 by goroutine 255:
+E           quicmini.(*Conn).closeWithReason()
+E               /tmp/quic_eval_stage/conn_state.go:103 +0x144
+E           quicmini.(*Conn).Close()
+E               /tmp/quic_eval_stage/conn_state.go:94 +0xa7
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak.func4()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:70 +0xa6
+E         
+E         Goroutine 277 (running) created at:
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:67 +0x74e
+E           testing.tRunner()
+E               /usr/local/go/src/testing/testing.go:1690 +0x226
+E           testing.(*T).Run.gowrap1()
+E               /usr/local/go/src/testing/testing.go:1743 +0x44
+E         
+E         Goroutine 255 (finished) created at:
+E           quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak()
+E               /tmp/quic_eval_stage/bug4_conn_race_test.go:67 +0x74e
+E           testing.tRunner()
+E               /usr/local/go/src/testing/testing.go:1690 +0x226
+E           testing.(*T).Run.gowrap1()
+E               /usr/local/go/src/testing/testing.go:1743 +0x44
+E         ==================
+E         panic: close of closed channel
+E         
+E         goroutine 279 [running]:
+E         quicmini.(*Conn).closeWithReason(...)
+E         	/tmp/quic_eval_stage/conn_state.go:105
+E         quicmini.(*Conn).Close(...)
+E         	/tmp/quic_eval_stage/conn_state.go:94
+E         quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak.func4()
+E         	/tmp/quic_eval_stage/bug4_conn_race_test.go:70 +0x1ac
+E         created by quicmini_test.TestBug4ConcurrentCloseIdleRaceAndGoroutineLeak in goroutine 6
+E         	/tmp/quic_eval_stage/bug4_conn_race_test.go:67 +0x74f
+E         FAIL	quicmini	0.056s
+E         FAIL
+E         
+E         --- STDERR ---
+E         
+E       assert 1 == 0
+
+/tests/test_protocol_bugs.py:11: AssertionError
+_______________________ test_coupled_transport_workflow ________________________
+
+    def test_coupled_transport_workflow() -> None:
+        """End-to-end coupled workflow: 32-bit wrap, 3% loss, forged packets, overlaps, Close."""
+>       _assert_suite_passes("coupled_transport")
+
+/tests/test_regressions.py:24: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+suite_name = 'coupled_transport'
+
+    def _assert_suite_passes(suite_name: str) -> None:
+        rc, stdout, stderr = run_go_suite(suite_name, timeout_sec=25, count=3, race=True)
+>       assert rc == 0, (
+            f"Go regression suite '{suite_name}' failed (exit={rc}).\n"
+            f"--- STDOUT ---\n{stdout}\n--- STDERR ---\n{stderr}"
+        )
+E       AssertionError: Go regression suite 'coupled_transport' failed (exit=1).
+E         --- STDOUT ---
+E         === RUN   TestCoupledTransportWorkflow
+E             coupled_transport_test.go:32: coupled RunReliableTransfer across 32-bit wrap failed: receiver verify failed at pn=4294967297: quicmini: packet number outside replay window
+E         --- FAIL: TestCoupledTransportWorkflow (0.01s)
+E         === RUN   TestCoupledTransportWorkflow
+E             coupled_transport_test.go:32: coupled RunReliableTransfer across 32-bit wrap failed: receiver verify failed at pn=4294967297: quicmini: packet number outside replay window
+E         --- FAIL: TestCoupledTransportWorkflow (0.01s)
+E         === RUN   TestCoupledTransportWorkflow
+E             coupled_transport_test.go:32: coupled RunReliableTransfer across 32-bit wrap failed: receiver verify failed at pn=4294967297: quicmini: packet number outside replay window
+E         --- FAIL: TestCoupledTransportWorkflow (0.01s)
+E         FAIL
+E         FAIL	quicmini	0.037s
+E         FAIL
+E         
+E         --- STDERR ---
+E         
+E       assert 1 == 0
+
+/tests/test_regressions.py:11: AssertionError
+=========================== short test summary info ============================
+FAILED ../../tests/test_protocol_bugs.py::test_bug1_overlapping_stream_reassembly
+FAILED ../../tests/test_protocol_bugs.py::test_bug2_double_cwnd_halving_and_karn_rtt
+FAILED ../../tests/test_protocol_bugs.py::test_bug3_pktnum_wrap_and_anti_replay_drift
+FAILED ../../tests/test_protocol_bugs.py::test_bug4_close_idle_race_and_goroutine_leak
+FAILED ../../tests/test_regressions.py::test_coupled_transport_workflow - Ass...
+========================= 5 failed, 1 passed in 5.40s ==========================
+nop_exit_code=1

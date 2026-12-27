@@ -1,0 +1,16 @@
+ok  	quicmini	1.025s
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-8.3.4, pluggy-1.7.0 -- /usr/local/bin/python3.12
+cachedir: /tmp/pytest_cache
+rootdir: /tests
+collecting ... collected 6 items
+
+../../tests/test_protocol_bugs.py::test_bug1_overlapping_stream_reassembly PASSED [ 16%]
+../../tests/test_protocol_bugs.py::test_bug2_double_cwnd_halving_and_karn_rtt PASSED [ 33%]
+../../tests/test_protocol_bugs.py::test_bug3_pktnum_wrap_and_anti_replay_drift PASSED [ 50%]
+../../tests/test_protocol_bugs.py::test_bug4_close_idle_race_and_goroutine_leak PASSED [ 66%]
+../../tests/test_regressions.py::test_baseline_smoke_operations PASSED   [ 83%]
+../../tests/test_regressions.py::test_coupled_transport_workflow PASSED  [100%]
+
+============================== 6 passed in 9.73s ===============================
+oracle_elapsed_sec=12

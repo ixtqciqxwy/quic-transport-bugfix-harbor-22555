@@ -1,0 +1,34 @@
+version = "1.0"
+
+[task]
+id = "quic_transport_bugfix_harbor_22555"
+name = "quic_transport_bugfix_harbor_22555"
+track = "B6"
+category = "network-stack-bugfix"
+difficulty = "expert"
+language = "go"
+seed = 422555
+author = "SaffronCode"
+license = "MIT"
+
+[environment]
+dockerfile = "Dockerfile"
+workdir = "/workspace/quicmini"
+cpus = 2
+memory_mb = 2048
+network = "none"
+build_timeout_sec = 60
+
+[verifier]
+command = "pytest -o cache_dir=/tmp/pytest_cache -v /tests/test_protocol_bugs.py /tests/test_regressions.py"
+timeout_sec = 25
+
+[solution]
+script = "solution/solve.sh"
+reference_patch = "solution/reference.patch"
+alt_impl_patch = "solution/alt_impl.patch"
+
+[rubric]
+config = "rubric/rubric.json"
+blocking = "rubric/blocking_criteria.json"
+evaluator = "rubric/evaluate.py"

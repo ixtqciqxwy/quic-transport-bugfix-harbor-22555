@@ -1,0 +1,198 @@
+diff --git a/cc_reno.go b/cc_reno.go
+index 1d2ad52..10537f1 100644
+--- a/cc_reno.go
++++ b/cc_reno.go
+@@ -63,29 +63,37 @@ func (c *RenoController) OnPacketSent(pn uint64, sentAt time.Time, size int, ret
+ 	}
+ }
+ 
+-// OnAck processes newly acknowledged packets, updating RTT and growing cwnd.
++// OnAck processes newly acknowledged packets, updating RTT (obeying Karn's algorithm) and growing cwnd.
+ func (c *RenoController) OnAck(
+ 	acked []SentPacket,
+ 	largestAcked uint64,
+ 	ackDelay time.Duration,
+ 	now time.Time,
+ ) {
+-	_ = largestAcked
+ 	c.mu.Lock()
+ 	defer c.mu.Unlock()
+ 
+-	for _, pkt := range acked {
++	var rttCandidate *SentPacket
++	for i := range acked {
++		pkt := acked[i]
+ 		if pkt.Size > 0 {
+ 			c.bytesInFlight = max(0, c.bytesInFlight-pkt.Size)
+ 		}
+-		if sample := now.Sub(pkt.SentAt); sample > 0 {
+-			c.updateRTTLocked(sample, ackDelay)
++		if !pkt.Retransmitted &&
++			(pkt.PacketNumber == largestAcked || rttCandidate == nil || pkt.PacketNumber > rttCandidate.PacketNumber) {
++			cand := pkt
++			rttCandidate = &cand
+ 		}
+ 		c.growCwndLocked(pkt)
+ 	}
++	if rttCandidate != nil {
++		if sample := now.Sub(rttCandidate.SentAt); sample > 0 {
++			c.updateRTTLocked(sample, ackDelay)
++		}
++	}
+ }
+ 
+-// OnLoss processes packets declared lost and performs multiplicative decrease.
++// OnLoss processes packets declared lost and performs at most one cwnd halving per recovery epoch.
+ func (c *RenoController) OnLoss(lost []SentPacket, now time.Time) {
+ 	if len(lost) == 0 {
+ 		return
+@@ -93,12 +101,16 @@ func (c *RenoController) OnLoss(lost []SentPacket, now time.Time) {
+ 	c.mu.Lock()
+ 	defer c.mu.Unlock()
+ 
++	var largestLostSent time.Time
+ 	for _, pkt := range lost {
+ 		if pkt.Size > 0 {
+ 			c.bytesInFlight = max(0, c.bytesInFlight-pkt.Size)
+ 		}
++		if pkt.SentAt.After(largestLostSent) {
++			largestLostSent = pkt.SentAt
++		}
+ 	}
+-	if c.recoveryStartTime.IsZero() || now.After(c.recoveryStartTime) {
++	if c.recoveryStartTime.IsZero() || largestLostSent.After(c.recoveryStartTime) {
+ 		c.recoveryStartTime = now
+ 		c.halveCwndLocked()
+ 	}
+diff --git a/reassembly.go b/reassembly.go
+index e35b96c..f867e8d 100644
+--- a/reassembly.go
++++ b/reassembly.go
+@@ -6,7 +6,6 @@ import (
+ 	"crypto/sha256"
+ 	"hash"
+ 	"math"
+-	"sort"
+ 	"sync"
+ )
+ 
+@@ -55,32 +54,28 @@ func (r *StreamReassembler) Push(frame StreamFrame) error {
+ 			return ErrFinMismatch
+ 		}
+ 	}
+-
+-	// Handle zero-length frames.
+-	if dataLen == 0 {
+-		if frame.Fin && frame.Offset == r.nextOffset {
+-			r.hasFin = true
+-			r.finalSize = frameEnd
++	if frame.Fin {
++		if frameEnd < r.highestEnd {
++			return ErrFinMismatch
+ 		}
+-		return nil
++		r.hasFin = true
++		r.finalSize = frameEnd
+ 	}
+-
+ 	if frameEnd > r.highestEnd {
+ 		r.highestEnd = frameEnd
+ 	}
+-	if frame.Fin {
+-		r.hasFin = true
+-		r.finalSize = frameEnd
++	if dataLen == 0 {
++		return nil
+ 	}
+ 
+ 	offset := frame.Offset
+ 	data := frame.Data
+-
+ 	if offset < r.nextOffset {
+ 		if frameEnd <= r.nextOffset {
+ 			return nil
+ 		}
+-		data = data[r.nextOffset:]
++		trim := r.nextOffset - offset
++		data = data[trim:]
+ 		offset = r.nextOffset
+ 	}
+ 
+@@ -90,19 +85,54 @@ func (r *StreamReassembler) Push(frame StreamFrame) error {
+ 		return nil
+ 	}
+ 
+-	cp := make([]byte, len(data))
+-	copy(cp, data)
+-	r.pending = append(r.pending, streamSegment{offset: offset, data: cp})
+-	sort.Slice(r.pending, func(i, j int) bool {
+-		if r.pending[i].offset == r.pending[j].offset {
+-			return len(r.pending[i].data) > len(r.pending[j].data)
+-		}
+-		return r.pending[i].offset < r.pending[j].offset
+-	})
++	r.insertPendingLocked(offset, data)
+ 	r.drainContiguousLocked()
+ 	return nil
+ }
+ 
++func (r *StreamReassembler) insertPendingLocked(offset uint64, data []byte) {
++	segStart := offset
++	segEnd := offset + uint64(len(data))
++	segData := make([]byte, len(data))
++	copy(segData, data)
++
++	merged := make([]streamSegment, 0, len(r.pending)+1)
++	inserted := false
++
++	for _, cur := range r.pending {
++		curStart := cur.offset
++		curEnd := curStart + uint64(len(cur.data))
++
++		if curEnd < segStart {
++			merged = append(merged, cur)
++			continue
++		}
++		if segEnd < curStart {
++			if !inserted {
++				merged = append(merged, streamSegment{offset: segStart, data: segData})
++				inserted = true
++			}
++			merged = append(merged, cur)
++			continue
++		}
++
++		// Overlapping or adjacent intervals: merge into [newStart, newEnd).
++		newStart := min(curStart, segStart)
++		newEnd := max(curEnd, segEnd)
++		combined := make([]byte, newEnd-newStart)
++		copy(combined[segStart-newStart:], segData)
++		copy(combined[curStart-newStart:], cur.data)
++		segStart = newStart
++		segEnd = newEnd
++		segData = combined
++	}
++
++	if !inserted {
++		merged = append(merged, streamSegment{offset: segStart, data: segData})
++	}
++	r.pending = merged
++}
++
+ func (r *StreamReassembler) appendContiguousLocked(data []byte) {
+ 	if len(data) == 0 {
+ 		return
+@@ -117,7 +147,12 @@ func (r *StreamReassembler) drainContiguousLocked() {
+ 	for len(r.pending) > 0 && r.pending[0].offset <= r.nextOffset {
+ 		seg := r.pending[0]
+ 		r.pending = r.pending[1:]
+-		r.appendContiguousLocked(seg.data)
++		segEnd := seg.offset + uint64(len(seg.data))
++		if segEnd <= r.nextOffset {
++			continue
++		}
++		trim := r.nextOffset - seg.offset
++		r.appendContiguousLocked(seg.data[trim:])
+ 	}
+ }
+ 

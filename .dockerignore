@@ -1,0 +1,9 @@
+.git
+audit
+trial
+solution
+tests
+rubric
+__pycache__
+*.pyc
+.pytest_cache

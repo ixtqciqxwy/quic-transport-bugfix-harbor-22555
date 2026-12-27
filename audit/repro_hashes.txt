@@ -1,0 +1,14 @@
+task_id=quic_transport_bugfix_harbor_22555
+seed=422555
+build1_elapsed_sec=45
+build2_elapsed_sec=45
+image1_id=sha256:269a81cce94960bb417c26f01ae39af0d345b9c3154c760f72d9f41d4d4db2a6
+image2_id=sha256:89976de5c477386bd8f061396d9d011061139149b0017cc55495341a9def5c58
+workspace_tree_sha256_build1=14d1dfc0db635e4febd3d766f3d4a2bca073df0bf92a621e3a65b0cde1bbf79a
+workspace_tree_sha256_build2=14d1dfc0db635e4febd3d766f3d4a2bca073df0bf92a621e3a65b0cde1bbf79a
+deterministic_workspace_match=true
+go=go version go1.23.12 linux/amd64
+gcc=gcc (Debian 12.2.0-14+deb12u1) 12.2.0
+python=Python 3.12.16
+pytest=pytest 8.3.4
+ruff=ruff 0.8.4
